@@ -17,7 +17,7 @@ pkg_check_modules(WAYLAND_PROTOCOLS REQUIRED wayland-protocols)
 pkg_get_variable(WAYLAND_PROTOCOLS_DIR wayland-protocols pkgdatadir)
 find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
 pkg_check_modules(PIPEWIRE QUIET IMPORTED_TARGET libpipewire-0.3)
-pkg_check_modules(X11 REQUIRED IMPORTED_TARGET x11 xext xfixes xrandr xtst xscrnsaver)
+pkg_check_modules(X11 REQUIRED IMPORTED_TARGET x11 xext xfixes xrandr xtst xscrnsaver xdamage)
 
 set(TR_WL_GENERATED_HDRS "")
 set(TR_WL_GENERATED_SRCS "")

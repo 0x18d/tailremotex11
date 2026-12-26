@@ -520,7 +520,7 @@ int tr_host_start(tr_host_t *host) {
 
     if (tr_capture_is_x11()) {
         host->clipboard_watch = tr_x11_clipboard_watch_start(
-            tr_host_on_x11_clipboard_changed, host);
+            tr_host_on_x11_clipboard_changed, tr_host_has_connected_x11_viewer, host);
         if (!host->clipboard_watch)
             fprintf(stderr, "[clipboard] X11 clipboard change watch unavailable\n");
     }

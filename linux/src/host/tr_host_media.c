@@ -294,6 +294,26 @@ static void on_rtc_datachannel_message(void *userdata, const uint8_t *data, size
         }
         return;
     }
+    if (op == 0x07 && len >= 3 && in) {
+        /* BIN_TEXT: [0]=7, [1..2]=u16le byte length, [3..]=UTF-8 text */
+        uint16_t byte_len = read_le16(data + 1);
+        if (byte_len > 0 && (size_t)3 + byte_len <= len) {
+            char stack_buf[512];
+            char *buf = stack_buf;
+            if ((size_t)byte_len >= sizeof(stack_buf)) {
+                buf = (char *)malloc((size_t)byte_len + 1u);
+                if (!buf) return;
+            }
+            size_t out_len = 0;
+            for (size_t i = 0; i < (size_t)byte_len; ++i) {
+                if (data[3 + i] != 0) buf[out_len++] = (char)data[3 + i];
+            }
+            buf[out_len] = '\0';
+            if (out_len > 0) tr_input_text(in, buf);
+            if (buf != stack_buf) free(buf);
+        }
+        return;
+    }
 
     /* Plain text control messages */
     if (len == 16 && memcmp(data, "request-keyframe", 16) == 0) {
@@ -340,6 +360,25 @@ tr_capture_t *tr_host_create_capture(tr_session_t *s) {
 void tr_host_start_audio(tr_session_t *s) {
     s->audio = tr_audio_create(on_audio_packet, s);
     if (s->audio) tr_audio_start(s->audio);
+}
+
+bool tr_host_has_connected_x11_viewer(void *userdata) {
+    tr_host_t *host = (tr_host_t *)userdata;
+    if (!host) return false;
+    bool connected = false;
+    pthread_mutex_lock(&host->mu);
+    if (!host->stopping) {
+        for (int i = 0; i < TR_MAX_SESSIONS; ++i) {
+            tr_session_t *s = host->sessions[i];
+            if (s && s->rtc && atomic_load(&s->connected) &&
+                !atomic_load(&s->tearing_down) && !tr_x11_virtual_id(s->display_id)) {
+                connected = true;
+                break;
+            }
+        }
+    }
+    pthread_mutex_unlock(&host->mu);
+    return connected;
 }
 
 void tr_host_on_x11_clipboard_changed(const char *mime, const uint8_t *data, size_t len,

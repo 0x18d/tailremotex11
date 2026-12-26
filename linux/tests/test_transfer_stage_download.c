@@ -18,6 +18,11 @@ int tr_clipboard_write(const char *mime, const uint8_t *data, size_t len) {
     (void)mime; (void)data; (void)len;
     return 0;
 }
+int tr_clipboard_write_html(const char *html, size_t html_len,
+                            const char *fallback_text, size_t text_len) {
+    (void)html; (void)html_len; (void)fallback_text; (void)text_len;
+    return 0;
+}
 
 int main(void) {
     char home_template[] = "/tmp/tr-stage-download-XXXXXX";

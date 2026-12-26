@@ -24,6 +24,7 @@ struct tr_x11_clipboard_watch {
     Atom clipboard;
     int fixes_event_base;
     tr_x11_clipboard_changed_cb callback;
+    tr_x11_clipboard_should_publish_cb should_publish;
     void *userdata;
 };
 
@@ -38,6 +39,7 @@ static uint64_t text_hash(const uint8_t *data, size_t len) {
 
 static void publish_selection(tr_x11_clipboard_watch_t *watch, uint64_t *last_hash,
                               size_t *last_len) {
+    if (watch->should_publish && !watch->should_publish(watch->userdata)) return;
     char mime[128] = {0};
     uint8_t *data = NULL;
     size_t len = 0;
@@ -89,6 +91,7 @@ static void *watch_thread(void *arg) {
 }
 
 tr_x11_clipboard_watch_t *tr_x11_clipboard_watch_start(tr_x11_clipboard_changed_cb callback,
+                                                       tr_x11_clipboard_should_publish_cb should_publish,
                                                        void *userdata) {
     if (!callback) return NULL;
     Display *display = tr_x11_open_display(NULL);
@@ -110,6 +113,7 @@ tr_x11_clipboard_watch_t *tr_x11_clipboard_watch_start(tr_x11_clipboard_changed_
     watch->fixes_event_base = fixes_event_base;
     watch->clipboard = XInternAtom(display, "CLIPBOARD", False);
     watch->callback = callback;
+    watch->should_publish = should_publish;
     watch->userdata = userdata;
     atomic_init(&watch->stop, false);
 

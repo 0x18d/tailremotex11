@@ -157,9 +157,8 @@ void tr_host_handle_clipboard(tr_host_t *host, tailhttp_conn_t *conn, const tail
         const char *t = tr_jv_str(jtext, "");
         int rc;
         if (scoped_x11) {
-            rc = tr_clipboard_write_for_display(selected_display, "text/html", (const uint8_t *)h, strlen(h));
-            if (rc != 0) rc = tr_clipboard_write_for_display(selected_display,
-                "text/plain;charset=utf-8", (const uint8_t *)t, strlen(t));
+            rc = tr_clipboard_write_html_for_display(selected_display, h, strlen(h),
+                                                     t, strlen(t));
         } else {
             rc = tr_transfer_clipboard_set_html(host->transfer, h, strlen(h), t, strlen(t));
         }

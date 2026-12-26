@@ -207,20 +207,11 @@ int tr_input_upload_xkb_keymap(struct zwp_virtual_keyboard_v1 *vkbd) {
     return 0;
 }
 
-void tr_input_key(tr_input_t *in, const char *dom_code, bool down, uint8_t mods) {
-    if (!in || !dom_code) {
+static void tr_input_key_evdev(tr_input_t *in, uint32_t keycode, bool down, uint8_t mods) {
+    if (!in || keycode == 0) {
         return;
     }
 
-    const uint32_t keycode = dom_code_to_evdev(dom_code);
-    if (keycode == 0) {
-        return;
-    }
-
-    if (in->x11) {
-        tr_input_x11_key(in->x11, keycode, down, mods);
-        return;
-    }
     pthread_mutex_lock(&in->lock);
     if (in->vkbd && in->display) {
         const uint32_t ts = tr_input_now_ms();
@@ -256,5 +247,92 @@ void tr_input_key(tr_input_t *in, const char *dom_code, bool down, uint8_t mods)
         wl_display_flush(in->display);
     }
     pthread_mutex_unlock(&in->lock);
+}
+
+void tr_input_key(tr_input_t *in, const char *dom_code, bool down, uint8_t mods) {
+    if (!in || !dom_code) {
+        return;
+    }
+
+    const uint32_t keycode = dom_code_to_evdev(dom_code);
+    if (keycode == 0) {
+        return;
+    }
+
+    if (in->x11) {
+        tr_input_x11_key(in->x11, keycode, down, mods);
+        return;
+    }
+    tr_input_key_evdev(in, keycode, down, mods);
+}
+
+static bool ascii_key(char c, uint32_t *keycode, uint8_t *mods) {
+    *mods = 0;
+    bool lower = (c >= 'a' && c <= 'z');
+    if (lower) c = (char)(c - 'a' + 'A');
+    if (c >= 'A' && c <= 'Z') {
+        static const uint16_t letters[26] = {
+            30, 48, 46, 32, 18, 33, 34, 35, 23, 36, 37, 38, 50,
+            49, 24, 25, 16, 19, 31, 20, 22, 47, 17, 45, 21, 44,
+        };
+        *keycode = letters[c - 'A'];
+        if (!lower) *mods = TR_MOD_SHIFT;
+        return true;
+    }
+    if (c >= '0' && c <= '9') {
+        *keycode = c == '0' ? 11u : (uint32_t)(2 + (c - '1'));
+        return true;
+    }
+    static const struct { char ch; uint16_t code; bool shift; } table[] = {
+        {' ', 57, false}, {'-', 12, false}, {'_', 12, true},
+        {'=', 13, false}, {'+', 13, true}, {'[', 26, false},
+        {'{', 26, true}, {']', 27, false}, {'}', 27, true},
+        {'\\', 43, false}, {'|', 43, true}, {';', 39, false},
+        {':', 39, true}, {'\'', 40, false}, {'"', 40, true},
+        {'`', 41, false}, {'~', 41, true}, {',', 51, false},
+        {'<', 51, true}, {'.', 52, false}, {'>', 52, true},
+        {'/', 53, false}, {'?', 53, true}, {'!', 2, true},
+        {'@', 3, true}, {'#', 4, true}, {'$', 5, true},
+        {'%', 6, true}, {'^', 7, true}, {'&', 8, true},
+        {'*', 9, true}, {'(', 10, true}, {')', 11, true},
+    };
+    for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); ++i) {
+        if (table[i].ch == c) {
+            *keycode = table[i].code;
+            *mods = table[i].shift ? TR_MOD_SHIFT : 0;
+            return true;
+        }
+    }
+    return false;
+}
+
+void tr_input_text(tr_input_t *in, const char *utf8_text) {
+    if (!in || !utf8_text || !utf8_text[0]) {
+        return;
+    }
+    if (in->x11) {
+        tr_input_x11_text(in->x11, utf8_text);
+        return;
+    }
+    for (const unsigned char *p = (const unsigned char *)utf8_text; *p; ++p) {
+        if (*p == '\r') {
+            if (p[1] == '\n') ++p;
+            tr_input_key_evdev(in, 28, true, 0);
+            tr_input_key_evdev(in, 28, false, 0);
+        } else if (*p == '\n') {
+            tr_input_key_evdev(in, 28, true, 0);
+            tr_input_key_evdev(in, 28, false, 0);
+        } else if (*p == '\t') {
+            tr_input_key_evdev(in, 15, true, 0);
+            tr_input_key_evdev(in, 15, false, 0);
+        } else if (*p >= 0x20 && *p < 0x7f) {
+            uint32_t keycode = 0;
+            uint8_t mods = 0;
+            if (ascii_key((char)*p, &keycode, &mods)) {
+                tr_input_key_evdev(in, keycode, true, mods);
+                tr_input_key_evdev(in, keycode, false, 0);
+            }
+        }
+    }
 }
 

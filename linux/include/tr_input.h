@@ -47,6 +47,7 @@ void tr_input_mouse_move(tr_input_t *in, double norm_x, double norm_y);
 void tr_input_mouse_button(tr_input_t *in, uint32_t button_index, bool down);
 void tr_input_mouse_wheel(tr_input_t *in, double dx, double dy);
 void tr_input_key(tr_input_t *in, const char *dom_code, bool down, uint8_t mods);
+void tr_input_text(tr_input_t *in, const char *utf8_text);
 void tr_input_release_all(tr_input_t *in);
 
 /* Keep Hyprland / hypridle awake while a viewer session is active. */
@@ -55,6 +56,9 @@ void tr_input_set_idle_inhibit(tr_input_t *in, bool active);
 /* Rich clipboard via ext-data-control-v1 / zwlr-data-control-v1. Caller frees *data_out. */
 int tr_clipboard_read(char *mime_out, size_t mime_cap, uint8_t **data_out, size_t *len_out);
 int tr_clipboard_write(const char *mime, const uint8_t *data, size_t len);
+/* Offer rich text and, when provided, its plain-text fallback simultaneously. */
+int tr_clipboard_write_html(const char *html, size_t html_len,
+                            const char *fallback_text, size_t text_len);
 /* Explicit X11 desktop routing; unknown owned IDs fail closed. Other IDs use
  * the existing session clipboard. Child processes receive private connection
  * metadata without changing the host's environment. */
@@ -62,6 +66,9 @@ int tr_clipboard_read_for_display(const char *display_id, char *mime_out, size_t
                                   uint8_t **data_out, size_t *len_out);
 int tr_clipboard_write_for_display(const char *display_id, const char *mime,
                                    const uint8_t *data, size_t len);
+int tr_clipboard_write_html_for_display(const char *display_id,
+                                        const char *html, size_t html_len,
+                                        const char *fallback_text, size_t text_len);
 
 /* Dynamic drag-drop target probe (Phase 2) via hyprctl clients + /proc/<pid>/cwd. */
 int tr_drop_target_probe(double norm_x, double norm_y, const char *display_id,
