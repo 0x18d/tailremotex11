@@ -69,7 +69,7 @@ jobs:
           node --test tests/*.test.mjs
           python3 scripts/minify-web.py --check
 
-      - name: Package and verify Debian and portable builds
+      - name: Package and verify the Debian build
         env:
           VERSION: ${{ steps.version.outputs.version }}
           ARCH: ${{ matrix.arch }}
@@ -81,28 +81,19 @@ jobs:
           test "$(dpkg-deb -f "$deb" Architecture)" = "$ARCH"
           test "$(dpkg-deb -f "$deb" Version)" = "$VERSION"
 
-          # 两种安装方式共用已打包的二进制和网页，避免产物内容不一致。
           dpkg-deb -x "$deb" "$RUNNER_TEMP/pkg"
-          name="tailremotex11-${VERSION}-linux-${ARCH}"
-          dir="$RUNNER_TEMP/$name"
-          mkdir "$dir"
-          cp -a "$RUNNER_TEMP/pkg/usr/bin/tailremote" "$RUNNER_TEMP/pkg/usr/share/tailremote/web" "$dir/"
-          cp LICENSE THIRD_PARTY_LICENSES.md docs/X11.md linux/packaging/{tailremote-x11.service,50-tailremote-inhibit.rules} "$dir/"
-          test -s "$dir/web/index.html"
-          test -s "$dir/web/app.js"
-          TAILREMOTE_BACKEND=x11 "$dir/tailremote" --version | grep -F "tailremote $VERSION (linux/x11)"
-          tar -C "$RUNNER_TEMP" -czf "dist/$name.tar.gz" "$name"
+          test -s "$RUNNER_TEMP/pkg/usr/share/tailremote/web/index.html"
+          test -s "$RUNNER_TEMP/pkg/usr/share/tailremote/web/app.js"
+          TAILREMOTE_BACKEND=x11 "$RUNNER_TEMP/pkg/usr/bin/tailremote" --version | grep -F "tailremote $VERSION (linux/x11)"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: linux-deb-${{ matrix.arch }}
-          path: |
-            dist/tailremotex11_*.deb
-            dist/tailremotex11-*.tar.gz
+          path: dist/tailremotex11_${{ steps.version.outputs.version }}_${{ matrix.arch }}.deb
           if-no-files-found: error
 
   publish:
-    name: Publish Linux X11 packages and checksums
+    name: Publish Linux X11 Debian packages
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -124,12 +115,12 @@ jobs:
         run: |
           set -euo pipefail
           version=${RELEASE_TAG#v}
-          files=(tailremotex11_"$version"_{amd64,arm64}.deb tailremotex11-"$version"-linux-{amd64,arm64}.tar.gz)
-          sha256sum "${files[@]}" > SHA256SUMS
+          files=(tailremotex11_"$version"_{amd64,arm64}.deb)
+          for file in "${files[@]}"; do test -s "$file"; done
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" "${files[@]}" SHA256SUMS --clobber
+            gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
           else
-            gh release create "$RELEASE_TAG" "${files[@]}" SHA256SUMS \
+            gh release create "$RELEASE_TAG" "${files[@]}" \
               --verify-tag --title "TailRemote X11 ${RELEASE_TAG}" --prerelease \
-              --notes "Community Linux X11 build of iamcheyan/tailremotex11. Not an official TailRemote release. Choose amd64 for Intel/AMD PCs or arm64 for ARM devices. Use the portable .tar.gz or install the .deb, not both. Verify downloads against SHA256SUMS. Build and tests: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+              --notes "Linux X11 社区构建，基于 [iamcheyan/tailremotex11](https://github.com/iamcheyan/tailremotex11)，非官方发行版。Intel / AMD 电脑请选择 amd64，ARM 设备请选择 arm64。[构建与测试记录](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})。"
           fi
