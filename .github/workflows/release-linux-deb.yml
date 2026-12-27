@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   build:
-    name: Build .deb (${{ matrix.arch }})
+    name: Build and test Linux X11 (${{ matrix.arch }})
     strategy:
       fail-fast: false
       matrix:
@@ -27,10 +27,6 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
-
       - name: Select release version
         id: version
         shell: bash
@@ -38,12 +34,17 @@ jobs:
           RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
-          if [[ ! "$RELEASE_TAG" =~ ^v[0-9][A-Za-z0-9.+~-]*-x11\.[0-9]+$ ]]; then
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9][A-Za-z0-9.+~-]*-x11\.[0-9]+(\.[0-9]+)?$ ]]; then
             echo "::error::Expected an X11 release tag such as v2.1.0-x11.6; got '$RELEASE_TAG'."
             exit 1
           fi
           echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
           echo "version=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: refs/tags/${{ steps.version.outputs.tag }}
+          persist-credentials: false
 
       - name: Install Linux build dependencies
         run: |
@@ -54,8 +55,9 @@ jobs:
             libx11-dev libxext-dev libxfixes-dev libxdamage-dev libxrandr-dev libxtst-dev libxss-dev \
             libva-dev libdrm-dev libgbm-dev libx264-dev \
             xclip xvfb xauth xfwm4 xterm dbus-x11 thunar \
-            python3 nodejs npm dpkg-dev binutils
-          sudo npm install --global esbuild@0.28.2
+            python3 dpkg-dev binutils
+          npm install --prefix "$RUNNER_TEMP/tools" --no-audit --no-fund esbuild@0.28.2
+          echo "$RUNNER_TEMP/tools/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Build and test Linux host
         run: |
@@ -67,51 +69,67 @@ jobs:
           node --test tests/*.test.mjs
           python3 scripts/minify-web.py --check
 
-      - name: Build Debian package
+      - name: Package and verify Debian and portable builds
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          ARCH: ${{ matrix.arch }}
         run: |
-          ./linux/packaging/deb/build-deb.sh \
-            --binary build-linux/tailremote \
-            --version "${{ steps.version.outputs.version }}" \
-            --arch "${{ matrix.arch }}" \
-            --out-dir dist
-          dpkg-deb --info "dist/tailremotex11_${{ steps.version.outputs.version }}_${{ matrix.arch }}.deb"
+          set -euo pipefail
+          ./linux/packaging/deb/build-deb.sh --binary build-linux/tailremote \
+            --version "$VERSION" --arch "$ARCH" --out-dir dist
+          deb="dist/tailremotex11_${VERSION}_${ARCH}.deb"
+          test "$(dpkg-deb -f "$deb" Architecture)" = "$ARCH"
+          test "$(dpkg-deb -f "$deb" Version)" = "$VERSION"
+
+          # 两种安装方式共用已打包的二进制和网页，避免产物内容不一致。
+          dpkg-deb -x "$deb" "$RUNNER_TEMP/pkg"
+          name="tailremotex11-${VERSION}-linux-${ARCH}"
+          dir="$RUNNER_TEMP/$name"
+          mkdir "$dir"
+          cp -a "$RUNNER_TEMP/pkg/usr/bin/tailremote" "$RUNNER_TEMP/pkg/usr/share/tailremote/web" "$dir/"
+          cp LICENSE THIRD_PARTY_LICENSES.md docs/X11.md linux/packaging/{tailremote-x11.service,50-tailremote-inhibit.rules} "$dir/"
+          test -s "$dir/web/index.html"
+          test -s "$dir/web/app.js"
+          TAILREMOTE_BACKEND=x11 "$dir/tailremote" --version | grep -F "tailremote $VERSION (linux/x11)"
+          tar -C "$RUNNER_TEMP" -czf "dist/$name.tar.gz" "$name"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: linux-deb-${{ matrix.arch }}
-          path: dist/tailremotex11_*.deb
+          path: |
+            dist/tailremotex11_*.deb
+            dist/tailremotex11-*.tar.gz
           if-no-files-found: error
 
   publish:
-    name: Attach Debian packages to GitHub Release
+    name: Publish Linux X11 packages and checksums
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Download amd64 package
+      - name: Download tested packages
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: linux-deb-amd64
-          path: release-artifacts
-
-      - name: Download arm64 package
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: linux-deb-arm64
+          pattern: linux-deb-*
+          merge-multiple: true
           path: release-artifacts
 
       - name: Create or update X11 GitHub Release
+        working-directory: release-artifacts
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
+          version=${RELEASE_TAG#v}
+          files=(tailremotex11_"$version"_{amd64,arm64}.deb tailremotex11-"$version"-linux-{amd64,arm64}.tar.gz)
+          sha256sum "${files[@]}" > SHA256SUMS
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" release-artifacts/*.deb --clobber
+            gh release upload "$RELEASE_TAG" "${files[@]}" SHA256SUMS --clobber
           else
-            gh release create "$RELEASE_TAG" release-artifacts/*.deb \
-              --title "TailRemote X11 ${RELEASE_TAG}" \
-              --generate-notes \
-              --prerelease
+            gh release create "$RELEASE_TAG" "${files[@]}" SHA256SUMS \
+              --verify-tag --title "TailRemote X11 ${RELEASE_TAG}" --prerelease \
+              --notes "Community Linux X11 build of iamcheyan/tailremotex11. Not an official TailRemote release. Choose amd64 for Intel/AMD PCs or arm64 for ARM devices. Use the portable .tar.gz or install the .deb, not both. Verify downloads against SHA256SUMS. Build and tests: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           fi
