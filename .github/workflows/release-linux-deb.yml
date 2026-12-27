@@ -26,10 +26,13 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
+    container: ubuntu:24.04
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Select release version
         id: version
-        shell: bash
         env:
           RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
@@ -41,21 +44,31 @@ jobs:
           echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
           echo "version=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
 
+      - name: Install Linux build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates git build-essential cmake ninja-build pkg-config \
+            libssl-dev libwayland-dev wayland-protocols libpipewire-0.3-dev \
+            libx11-dev libxext-dev libxfixes-dev libxdamage-dev libxrandr-dev libxtst-dev libxss-dev \
+            libva-dev libdrm-dev libgbm-dev libx264-dev \
+            xclip xvfb xauth xfwm4 xterm dbus-x11 thunar xfonts-base fonts-dejavu-core \
+            python3 dpkg-dev binutils
+
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: refs/tags/${{ steps.version.outputs.tag }}
           persist-credentials: false
 
-      - name: Install Linux build dependencies
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Install web build dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential cmake ninja-build pkg-config \
-            libssl-dev libwayland-dev wayland-protocols libpipewire-0.3-dev \
-            libx11-dev libxext-dev libxfixes-dev libxdamage-dev libxrandr-dev libxtst-dev libxss-dev \
-            libva-dev libdrm-dev libgbm-dev libx264-dev \
-            xclip xvfb xauth xfwm4 xterm dbus-x11 thunar \
-            python3 dpkg-dev binutils
           npm install --prefix "$RUNNER_TEMP/tools" --no-audit --no-fund esbuild@0.28.2
           echo "$RUNNER_TEMP/tools/node_modules/.bin" >> "$GITHUB_PATH"
 
